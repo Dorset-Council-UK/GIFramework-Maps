@@ -248,6 +248,7 @@ export class SelectWebService {
       includeMatches: true,
       threshold: 0.2,
       keys: ["title", "abstract"],
+      ignoreLocation: true,
     };
 
     this._fuseInstance = new Fuse(layers, options);
