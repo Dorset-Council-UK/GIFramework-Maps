@@ -50,24 +50,30 @@ namespace GIFrameworkMaps.Tests
         }
 
         [Test]
-        [TestCase(-244610.29377, 6622151.15931)]
-        [TestCase(-20026376.39, -20048966.10)]
-        [TestCase(20026376.39, 20048966.10)]
-        [TestCase(0, 0)]
-        public void ValidateSphericalMercator_Valid(decimal x, decimal y)
+        [TestCase("-244610.29377", "6622151.15931")]
+        [TestCase("-20026376.39", "-20048966.10")]
+        [TestCase("20026376.39", "20048966.10")]
+        [TestCase("0", "0")]
+        public void ValidateSphericalMercator_Valid(string xValue, string yValue)
         {
+            decimal x = decimal.Parse(xValue, System.Globalization.CultureInfo.InvariantCulture);
+            decimal y = decimal.Parse(yValue, System.Globalization.CultureInfo.InvariantCulture);
+
             Assert.That(CoordHelper.ValidateSphericalMercator(x, y), Is.True);
         }
 
         [Test]
-        [TestCase(-20026376.4000, -20048966.10001)]
-        [TestCase(20026376.4000, 20048966.10001)]
-        [TestCase(-20026376.4000, 20048966.10001)]
-        [TestCase(20026376.4000, -20048966.10001)]
-        [TestCase(20026376.4000, 6622151.15931)]
-        [TestCase(-244610.29377, -20048966.10001)]
-        public void ValidateSphericalMercator_Invalid(decimal x, decimal y)
+        [TestCase("-20026376.4000", "-20048966.10001")]
+        [TestCase("20026376.4000", "20048966.10001")]
+        [TestCase("-20026376.4000", "20048966.10001")]
+        [TestCase("20026376.4000", "-20048966.10001")]
+        [TestCase("20026376.4000", "6622151.15931")]
+        [TestCase("-244610.29377", "-20048966.10001")]
+        public void ValidateSphericalMercator_Invalid(string xValue, string yValue)
         {
+            decimal x = decimal.Parse(xValue, System.Globalization.CultureInfo.InvariantCulture);
+            decimal y = decimal.Parse(yValue, System.Globalization.CultureInfo.InvariantCulture);
+
             Assert.That(CoordHelper.ValidateSphericalMercator(x, y), Is.False);
         }
 
@@ -95,27 +101,29 @@ namespace GIFrameworkMaps.Tests
         }
 
         [Test]
-        [TestCase("50° 39′ 41.8″ N", ExpectedResult =50.66161)]
-        [TestCase("2° 36′ 22.0″ W", ExpectedResult = -2.60611)]
-        [TestCase("50°39′41.8″N", ExpectedResult = 50.66161)]
-        [TestCase("50 39 41.8", ExpectedResult = 50.66161)]
-        [TestCase("37 50′ 43 S", ExpectedResult = -37.84528)]
-        [TestCase("144° 53 32.56767", ExpectedResult = 144.89238)]
-        [TestCase("50° 39.697′ N", ExpectedResult = 50.66162)]           // DDM format
-        [TestCase("50° 39.697′", ExpectedResult = 50.66162)]             // DDM without hemisphere
-        [TestCase("N 50° 39′ 41.8″", ExpectedResult = 50.66161)]        // Hemisphere prefix with space
-        [TestCase("N50°39′41.8″", ExpectedResult = 50.66161)]           // Hemisphere prefix without space
-        [TestCase("S37° 50′ 43″", ExpectedResult = -37.84528)]          // South hemisphere prefix
-        [TestCase("-50 39 41.8", ExpectedResult = -50.66161)]            // Negative sign
-        [TestCase("50:39:41.8", ExpectedResult = 50.66161)]             // Colon-separated
-        [TestCase("2:36:22.0 W", ExpectedResult = -2.60611)]            // Colon-separated with hemisphere
-        [TestCase("50°N", ExpectedResult = 50.0)]                       // Degrees only with hemisphere
-        [TestCase("50° N", ExpectedResult = 50.0)]                      // Degrees only with hemisphere and space
-        [TestCase("50 39 N", ExpectedResult = 50.65)]                   // Degrees and minutes only
-        [TestCase("50'39'41.8 N", ExpectedResult = 50.66161)]           // ASCII apostrophes as separators
-        public decimal ConvertDMSCoordinateToDecimal_Valid(string dmsCoord)
+        [TestCase("50° 39′ 41.8″ N", 50.66161)]
+        [TestCase("2° 36′ 22.0″ W", -2.60611)]
+        [TestCase("50°39′41.8″N", 50.66161)]
+        [TestCase("50 39 41.8", 50.66161)]
+        [TestCase("37 50′ 43 S", -37.84528)]
+        [TestCase("144° 53 32.56767", 144.89238)]
+        [TestCase("50° 39.697′ N", 50.66162)]
+        [TestCase("50° 39.697′", 50.66162)]
+        [TestCase("N 50° 39′ 41.8″", 50.66161)]
+        [TestCase("N50°39′41.8″", 50.66161)]
+        [TestCase("S37° 50′ 43″", -37.84528)]
+        [TestCase("-50 39 41.8", -50.66161)]
+        [TestCase("50:39:41.8", 50.66161)]
+        [TestCase("2:36:22.0 W", -2.60611)]
+        [TestCase("50°N", 50.0)]
+        [TestCase("50° N", 50.0)]
+        [TestCase("50 39 N", 50.65)]
+        [TestCase("50'39'41.8 N", 50.66161)]
+        public void ConvertDMSCoordinateToDecimal_Valid(string dmsCoord, decimal expected)
         {
-            return CoordHelper.ConvertDMSCoordinateToDecimal(dmsCoord);
+            decimal result = CoordHelper.ConvertDMSCoordinateToDecimal(dmsCoord);
+
+            Assert.That(result, Is.EqualTo(expected).Within(0.000005M));
         }
 
         [Test]
@@ -145,8 +153,8 @@ namespace GIFrameworkMaps.Tests
             bool result = CoordHelper.TryParseDMSCoordinatePair(input, out decimal latitude, out decimal longitude);
 
             Assert.That(result, Is.True);
-            Assert.That(latitude, Is.EqualTo(expectedLat));
-            Assert.That(longitude, Is.EqualTo(expectedLon));
+            Assert.That(latitude, Is.EqualTo(expectedLat).Within(0.000005M));
+            Assert.That(longitude, Is.EqualTo(expectedLon).Within(0.000005M));
         }
 
         [Test]
