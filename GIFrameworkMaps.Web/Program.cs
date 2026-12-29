@@ -48,8 +48,7 @@ ConfigureServices(builder.Services, builder.Configuration, builder.Environment, 
 var app = builder.Build();
 var forwarder = app.Services.GetService<IHttpForwarder>();
 
-var terrainOptions = builder.Configuration.GetSection(TerrainOptions.Terrain).Get<TerrainOptions>() ?? new TerrainOptions();
-var startup = new Startup(options, Microsoft.Extensions.Options.Options.Create(terrainOptions));
+var startup = new Startup(options);
 startup.Configure(app, app.Environment, forwarder);
 await app.RunAsync();
 
