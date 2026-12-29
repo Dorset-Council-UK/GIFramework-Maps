@@ -25,7 +25,7 @@ With GIFramework Maps, you can:
 - Track your location using your GPS, and export the track
 - Search for locations using mutliple configurable search services
 - Manage all your maps using the built-in GUI administation pages
-- Provide secure versions using Azure AD login
+- Provide secure versions using Azure Extra External ID login
 
 ![Example of a feature query in a GIFramework Maps Map](https://github.com/user-attachments/assets/54b50936-54c7-4565-be82-a51f57ca1910)
 
@@ -42,6 +42,12 @@ To run GIFramework Maps with minimal modification, you will need:
 - PostgreSQL 13+ with PostGIS extension
 
 GIFramework Maps uses [Entity Framework Core](https://docs.microsoft.com/en-us/ef/core/). Postgres has been set up for this project, but with some modifications, any Entity Framework Core compatible provider should work. For a full list of providers, check the [Entity Framework docs](https://docs.microsoft.com/en-us/ef/core/providers/?tabs=dotnet-core-cli).
+
+### Proxy destinations
+
+The `/proxy` endpoint accepts one absolute HTTPS destination URL on port 443 (implicit or explicit). Its DNS hostname must exactly match a `ProxyAllowedHosts.Host` entry, ignoring case. Store hostnames only, without a scheme, port, path, or wildcard. IP literals and localhost names are not accepted, and the proxy does not follow upstream redirects.
+
+For each new upstream connection, the proxy rejects the destination if any resolved IPv4 or IPv6 address is internal or loopback, even if the hostname is allowlisted. This includes private, link-local, and shared carrier-grade NAT addresses. The check is not a substitute for network egress controls on deployment-specific internal ranges.
 
 ## Contributing
 

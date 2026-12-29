@@ -9,6 +9,7 @@ import { configureNunjucks, renderTemplate } from "../FeatureQuery/FeatureQueryT
 import { ServiceType } from "../Interfaces/WebLayerServiceDefinition";
 import { UrlAuthorizationRules } from "../Interfaces/Authorization/UrlAuthorizationRules";
 import { AuthManager } from "../AuthManager";
+import { createSmallSpinner } from "../Spinner";
 //global var defined in view. Replace me with another method :)
 declare let proxyEndpoint: string;
 export class CreateLayerFromSource {
@@ -64,25 +65,41 @@ export class CreateLayerFromSource {
   }
 
   public async init(appRoot: string, authRulesEndpoint: string) {
-    let urlAuthorizationRules: UrlAuthorizationRules[] = [];
+    const propertySpinners = this.addLoadingSpinners([
+      document.querySelector<HTMLElement>('label[for="Layer_Name"]'),
+      document.querySelector<HTMLElement>('label[for="Layer_Queryable"]'),
+    ]);
+    const attributeSpinners = this.addLoadingSpinners([
+      document.querySelector<HTMLElement>('a[href="#template-helper"]'),
+      document.querySelector<HTMLElement>('a[href="#list-template-helper"]'),
+      document.getElementById("template-attributes-pane"),
+      document.getElementById("list-template-attributes-pane"),
+    ]);
     try {
-      const response = await fetch(authRulesEndpoint, {
-        method: "GET",
-        headers: { "Accept": "application/json" }
-      });
-      if (response.ok) {
-        urlAuthorizationRules = await response.json();
-      } else {
-        console.warn(`Failed to fetch authorization rules: ${response.statusText}`);
+      let urlAuthorizationRules: UrlAuthorizationRules[] = [];
+      try {
+        const response = await fetch(authRulesEndpoint, {
+          method: "GET",
+          headers: { "Accept": "application/json" }
+        });
+        if (response.ok) {
+          urlAuthorizationRules = await response.json();
+        } else {
+          console.warn(`Failed to fetch authorization rules: ${response.statusText}`);
+        }
+      } catch (error) {
+        console.error("Error fetching authorization rules:", error);
       }
-    } catch (error) {
-      console.error("Error fetching authorization rules:", error);
-    }
 
-    this._authManager = new AuthManager(null, urlAuthorizationRules, `${document.location.protocol}//${appRoot}account/token`);
-    await this._authManager.refreshAccessToken();
-    await this.renderAttributeLists();
-    await this.getPropertySuggestions();
+      this._authManager = new AuthManager(null, urlAuthorizationRules, `${document.location.protocol}//${appRoot}account/token`);
+      await this._authManager.refreshAccessToken();
+      await this.renderAttributeLists();
+      this.removeLoadingSpinners(attributeSpinners);
+      await this.getPropertySuggestions();
+    } finally {
+      this.removeLoadingSpinners(propertySpinners);
+      this.removeLoadingSpinners(attributeSpinners);
+    }
     //attach HTML tag buttons
     this.renderHTMLTagsList();
 
@@ -164,6 +181,27 @@ export class CreateLayerFromSource {
         this.setTemplateVisibility();
       });
     }
+  }
+
+  private addLoadingSpinners(containers: (HTMLElement | null)[]): HTMLDivElement[] {
+    const spinners: HTMLDivElement[] = [];
+    containers.forEach((container) => {
+      if (container) {
+        const spinner = createSmallSpinner();
+        spinner.classList.add("text-secondary", "ms-2", "align-middle");
+        const loadingText = document.createElement("span");
+        loadingText.classList.add("visually-hidden");
+        loadingText.textContent = "Loading...";
+        spinner.appendChild(loadingText);
+        container.appendChild(spinner);
+        spinners.push(spinner);
+      }
+    });
+    return spinners;
+  }
+
+  private removeLoadingSpinners(spinners: HTMLDivElement[]): void {
+    spinners.forEach((spinner) => spinner.remove());
   }
 
   private async getPropertySuggestions() {
@@ -351,37 +389,45 @@ export class CreateLayerFromSource {
   }
 
   private async autoGenerateTemplate() {
-    const attributeDetails = await this.getAttributesForLayer();
-    let attributes = attributeDetails.flatMap((a) => a.name);
-    let template = "";
-    //try and find a suitable name column
-    const titleProperty =
-      getMostAppropriateTitleFromProperties(attributes);
-    if (titleProperty) {
-      template = `<h1>{{${titleProperty}}}</h1>\r`;
-      //remove attribute from list
-      attributes = attributes.filter((a) => a != titleProperty);
-    } else {
-      //fall back to first property
-      const firstProp =
-        getFirstAllowedPropertyFromProperties(
-          attributes as unknown as object[],
-        );
-      template = `<h1>{{${firstProp[1].toString()}}}</h1>\r`;
-      attributes = attributes.filter((a) => a != firstProp[1].toString());
+    const spinners = this.addLoadingSpinners([
+      document.querySelector<HTMLElement>('label[for="Layer_InfoTemplate"]'),
+      document.getElementById("template-auto-generate"),
+    ]);
+    try {
+      const attributeDetails = await this.getAttributesForLayer();
+      let attributes = attributeDetails.flatMap((a) => a.name);
+      let template = "";
+      //try and find a suitable name column
+      const titleProperty =
+        getMostAppropriateTitleFromProperties(attributes);
+      if (titleProperty) {
+        template = `<h1>{{${titleProperty}}}</h1>\r`;
+        //remove attribute from list
+        attributes = attributes.filter((a) => a != titleProperty);
+      } else {
+        //fall back to first property
+        const firstProp =
+          getFirstAllowedPropertyFromProperties(
+            attributes as unknown as object[],
+          );
+        template = `<h1>{{${firstProp[1].toString()}}}</h1>\r`;
+        attributes = attributes.filter((a) => a != firstProp[1].toString());
+      }
+      //loop through remaining properties, applying basic template
+      attributes.forEach((attr) => {
+        let attrFriendlyName = attr.replace("_", " ").toLowerCase();
+        attrFriendlyName = `${attrFriendlyName
+          .charAt(0)
+          .toUpperCase()}${attrFriendlyName.slice(1)}`;
+        template += `<p><strong>${attrFriendlyName.replace(
+          "_",
+          " ",
+        )}:</strong> {{${attr}}}</p>\r`;
+      });
+      this.templateInput.value = template;
+    } finally {
+      this.removeLoadingSpinners(spinners);
     }
-    //loop through remaining properties, applying basic template
-    attributes.forEach((attr) => {
-      let attrFriendlyName = attr.replace("_", " ").toLowerCase();
-      attrFriendlyName = `${attrFriendlyName
-        .charAt(0)
-        .toUpperCase()}${attrFriendlyName.slice(1)}`;
-      template += `<p><strong>${attrFriendlyName.replace(
-        "_",
-        " ",
-      )}:</strong> {{${attr}}}</p>\r`;
-    });
-    this.templateInput.value = template;
   }
 
   private async generateTemplatePreview(
@@ -389,6 +435,7 @@ export class CreateLayerFromSource {
     previewContainer: HTMLElement,
   ) {
     if (template) {
+      const spinners = this.addLoadingSpinners([previewContainer]);
       //get an example value from the service if possible.
       try {
         const props = (await this.getExampleFeature()) as object;
@@ -405,6 +452,8 @@ export class CreateLayerFromSource {
       } catch {
         previewContainer.innerHTML =
           '<div class="alert alert-warning p-2 my-1">Something went wrong! Check your template</div>';
+      } finally {
+        this.removeLoadingSpinners(spinners);
       }
     } else {
       previewContainer.innerHTML =
