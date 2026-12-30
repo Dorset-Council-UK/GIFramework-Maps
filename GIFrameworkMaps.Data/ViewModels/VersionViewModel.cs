@@ -29,7 +29,10 @@ namespace GIFrameworkMaps.Data.ViewModels
 		public string? GoogleMapsAPIKey { get; set; }
 		public bool Enable3D { get; set; }
 		public string? CustomTerrainProviderTileJsonURL { get; set; }
-		public string? CesiumIonAssetEndpointProxyURL { get; set; }
+		public string? CesiumIonTerrainEndpointURL { get; set; }
+		public bool EnableBuildings { get; set; }
+		public string? CustomBuildingProviderTileJsonURL { get; set; }
+		public string? CesiumIonBuildingsEndpointURL { get; set; }
 		public bool IsLoggedIn { get; set; }
 		public List<URLAuthorizationRule> URLAuthorizationRules { get; set; } = [];
 	}

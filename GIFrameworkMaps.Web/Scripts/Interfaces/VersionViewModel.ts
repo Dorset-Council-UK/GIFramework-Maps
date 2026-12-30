@@ -30,7 +30,10 @@ export interface VersionViewModel {
   googleMapsAPIKey: string;
   enable3D: boolean;
   customTerrainProviderTileJsonURL: string;
-  cesiumIonAssetEndpointProxyURL: string;
+  cesiumIonTerrainEndpointURL: string;
+  enableBuildings: boolean;
+  customBuildingProviderTileJsonURL: string;
+  cesiumIonBuildingsEndpointURL: string;
   isLoggedIn: boolean;
   urlAuthorizationRules: UrlAuthorizationRules[];
 }

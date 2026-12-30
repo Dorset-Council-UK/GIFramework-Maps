@@ -44,13 +44,16 @@
 .giframeworkMap .gifw-3d-control button:disabled {
   opacity: 0.5;
 }
-.giframeworkMap .gifw-3d-control.ol-control-active .gifw-3d-configure-button {
+.giframeworkMap .gifw-3d-control.ol-control-active .gifw-3d-configure-button,
+.giframeworkMap .gifw-3d-control.ol-control-active .gifw-3d-buildings-button[aria-pressed="false"] {
   background-color: var(--primary-color-transparent-50);
   box-shadow: none;
   border: none;
 }
 .giframeworkMap .gifw-3d-control.ol-control-active .gifw-3d-configure-button:hover,
-.giframeworkMap .gifw-3d-control.ol-control-active .gifw-3d-configure-button:focus {
+.giframeworkMap .gifw-3d-control.ol-control-active .gifw-3d-configure-button:focus,
+.giframeworkMap .gifw-3d-control.ol-control-active .gifw-3d-buildings-button[aria-pressed="false"]:hover,
+.giframeworkMap .gifw-3d-control.ol-control-active .gifw-3d-buildings-button[aria-pressed="false"]:focus {
   background-color: var(--primary-color-transparent-90);
 }
 .giframeworkMap .gifw-control--cesium {

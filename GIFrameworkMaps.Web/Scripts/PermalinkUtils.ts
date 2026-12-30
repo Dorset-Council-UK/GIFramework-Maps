@@ -222,6 +222,9 @@ export function generatePermalinkForMap(
     if (cameraTilt !== undefined) {
       hash += `&cameraTilt=${cameraTilt.toFixed(2)}`;
     }
+    if (cesium3DControl.isBuildingsEnabled()) {
+      hash += "&buildings=true";
+    }
   }
   const baseUrl = `${window.location.origin}${window.location.pathname}`;
   return encodeURI(`${baseUrl}${hash}`);
@@ -240,7 +243,8 @@ export async function updateIs3DModeFromLinkParams(
     : Number(params.cameratilt);
   await map.getCesium3DControl()?.set3DEnabled(
     true,
-    Number.isFinite(cameraTilt) ? cameraTilt : undefined
+    Number.isFinite(cameraTilt) ? cameraTilt : undefined,
+    params.buildings === "true" && map.config.enableBuildings
   );
 }
 

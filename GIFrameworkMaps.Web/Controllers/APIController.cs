@@ -3,6 +3,7 @@ using GIFrameworkMaps.Data.Models;
 using GIFrameworkMaps.Web.Models.API;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -12,6 +13,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Threading.Tasks;
 
@@ -24,16 +27,18 @@ namespace GIFrameworkMaps.Web.Controllers
 			IAuthorizationService authorization,
 			IOptions<GIFrameworkMapsOptions> options,
 			IOptions<ApiKeyOptions> apiKeyOptions,
-            IOptions<TerrainOptions> terrainOptions,
+			IOptions<ThreeDOptions> threeDOptions,
+			IHttpClientFactory httpClientFactory,
 			ApplicationDbContext context) : Controller
-    {
-        //dependency injection
-        private readonly ILogger<APIController> _logger = logger;
-        private readonly ICommonRepository _repository = repository;
-        private readonly IWebHostEnvironment _webHostEnvironment = webHostEnvironment;
+	{
+		//dependency injection
+		private readonly ILogger<APIController> _logger = logger;
+		private readonly ICommonRepository _repository = repository;
+		private readonly IWebHostEnvironment _webHostEnvironment = webHostEnvironment;
 		private readonly GIFrameworkMapsOptions _options = options.Value;
 		private readonly ApiKeyOptions _apiKeyOptions = apiKeyOptions.Value;
-        private readonly TerrainOptions _terrainOptions = terrainOptions.Value;
+		private readonly ThreeDOptions _threeDOptions = threeDOptions.Value;
+		private readonly IHttpClientFactory _httpClientFactory = httpClientFactory;
 		private readonly IAuthorizationService _authorization = authorization;
         private readonly ApplicationDbContext _context = context;
 
@@ -186,14 +191,24 @@ namespace GIFrameworkMaps.Web.Controllers
                     versionViewModel.AppRoot = $"{host}{pathBase}/";
 					versionViewModel.GoogleMapsAPIKey = _apiKeyOptions?.Google?.MapsApiKey ?? string.Empty;
 
-                    var hasCustomTerrain = !string.IsNullOrWhiteSpace(_terrainOptions.CustomTerrainProviderTileJsonURL);
-                    var hasCesiumIonTerrain = !hasCustomTerrain && !string.IsNullOrWhiteSpace(_terrainOptions.CesiumIonApiKey);
+                    var hasCesiumIonApiKey = !string.IsNullOrWhiteSpace(_threeDOptions.CesiumIonApiKey);
+                    var customTerrainUrl = _threeDOptions.Terrain?.CustomTerrainProviderTileJsonURL;
+                    var hasCustomTerrain = !string.IsNullOrWhiteSpace(customTerrainUrl);
+                    var hasCesiumIonTerrain = !hasCustomTerrain && hasCesiumIonApiKey;
                     versionViewModel.Enable3D = hasCustomTerrain || hasCesiumIonTerrain;
-                    versionViewModel.CustomTerrainProviderTileJsonURL = hasCustomTerrain
-                        ? _terrainOptions.CustomTerrainProviderTileJsonURL
+                    versionViewModel.CustomTerrainProviderTileJsonURL = hasCustomTerrain ? customTerrainUrl : null;
+                    versionViewModel.CesiumIonTerrainEndpointURL = hasCesiumIonTerrain
+                        ? $"{Request.Scheme}://{host}{pathBase}/api/cesium-ion/terrain/endpoint"
                         : null;
-                    versionViewModel.CesiumIonAssetEndpointProxyURL = hasCesiumIonTerrain
-                        ? $"{Request.Scheme}://{host}{pathBase}/proxy?url={Uri.EscapeDataString($"https://api.cesium.com/v1/assets/{_terrainOptions.CesiumIonAssetId}/endpoint")}"
+
+                    var buildingsEnabled = versionViewModel.Enable3D && (_threeDOptions.Buildings?.Enabled ?? false);
+                    var customBuildingsUrl = _threeDOptions.Buildings?.CustomBuildingProviderTileJsonURL;
+                    var hasCustomBuildings = buildingsEnabled && !string.IsNullOrWhiteSpace(customBuildingsUrl);
+                    var hasCesiumIonBuildings = buildingsEnabled && !hasCustomBuildings && hasCesiumIonApiKey;
+                    versionViewModel.EnableBuildings = hasCustomBuildings || hasCesiumIonBuildings;
+                    versionViewModel.CustomBuildingProviderTileJsonURL = hasCustomBuildings ? customBuildingsUrl : null;
+                    versionViewModel.CesiumIonBuildingsEndpointURL = hasCesiumIonBuildings
+                        ? $"{Request.Scheme}://{host}{pathBase}/api/cesium-ion/buildings/endpoint"
                         : null;
 					versionViewModel.IsLoggedIn = User.IsAuthenticated;
                     return Json(versionViewModel);
@@ -204,6 +219,54 @@ namespace GIFrameworkMaps.Web.Controllers
                 }
             }
             return NotFound();                    
+        }
+
+        /// <summary>
+        /// Resolves a configured Cesium Ion asset endpoint server side, so the Cesium Ion API key is never sent to the client.
+        /// The response contains a short-lived access token scoped to the asset.
+        /// </summary>
+        [Route("api/cesium-ion/{asset}/endpoint")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<IActionResult> CesiumIonAssetEndpoint(string asset)
+        {
+            if (string.IsNullOrWhiteSpace(_threeDOptions.CesiumIonApiKey))
+            {
+                return NotFound();
+            }
+
+            int? assetId = asset?.ToLowerInvariant() switch
+            {
+                "terrain" when string.IsNullOrWhiteSpace(_threeDOptions.Terrain?.CustomTerrainProviderTileJsonURL)
+                    => _threeDOptions.Terrain?.CesiumIonAssetId ?? 1,
+                "buildings" when (_threeDOptions.Buildings?.Enabled ?? false) &&
+                    string.IsNullOrWhiteSpace(_threeDOptions.Buildings.CustomBuildingProviderTileJsonURL)
+                    => _threeDOptions.Buildings.CesiumIonAssetId,
+                _ => null
+            };
+            if (assetId is null)
+            {
+                return NotFound();
+            }
+
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.cesium.com/v1/assets/{assetId}/endpoint");
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _threeDOptions.CesiumIonApiKey);
+                var client = _httpClientFactory.CreateClient();
+                using var response = await client.SendAsync(request, HttpContext.RequestAborted);
+                if (!response.IsSuccessStatusCode)
+                {
+                    _logger.LogError("Cesium Ion endpoint request for {Asset} asset {AssetId} failed with status {StatusCode}", asset, assetId, (int)response.StatusCode);
+                    return StatusCode(StatusCodes.Status502BadGateway);
+                }
+                var content = await response.Content.ReadAsStringAsync(HttpContext.RequestAborted);
+                return Content(content, "application/json");
+            }
+            catch (HttpRequestException ex)
+            {
+                _logger.LogError(ex, "Cesium Ion endpoint request for {Asset} asset {AssetId} failed", asset, assetId);
+                return StatusCode(StatusCodes.Status502BadGateway);
+            }
         }
 
 		public async Task<IActionResult> InfoTemplate(int id)

@@ -2,6 +2,7 @@ import { Control as olControl } from "ol/control";
 import { Modal } from "bootstrap";
 import { GIFWMap } from "./Map";
 import { addFullScreenLoader, removeFullScreenLoader } from "./Util";
+import type { Cartesian2, Cartesian3, Cesium3DTileset, DynamicAtmosphereLightingType, IonResource, ScreenSpaceEventHandler, TerrainProvider, Ray } from "cesium";
 
 export interface CesiumTerrainClick {
   longitude: number;
@@ -23,7 +24,7 @@ type OLCesiumInstance = {
       moveEnd: {
         addEventListener(listener: () => void): void;
       };
-      getPickRay(windowPosition: import("cesium").Cartesian2): import("cesium").Ray | undefined;
+      getPickRay(windowPosition: Cartesian2): Ray | undefined;
     };
     fog: {
       enabled: boolean;
@@ -35,16 +36,19 @@ type OLCesiumInstance = {
       enableLighting: boolean;
       lambertDiffuseMultiplier: number;
       pick(
-        ray: import("cesium").Ray,
+        ray: Ray,
         scene: unknown,
-      ): import("cesium").Cartesian3 | undefined;
+      ): Cartesian3 | undefined;
     };
     atmosphere: {
-      dynamicLighting: import("cesium").DynamicAtmosphereLightingType;
+      dynamicLighting: DynamicAtmosphereLightingType;
     };
-    pick(windowPosition: import("cesium").Cartesian2): unknown;
-    pickPosition(windowPosition: import("cesium").Cartesian2): import("cesium").Cartesian3 | undefined;
+    pick(windowPosition: Cartesian2): unknown;
+    pickPosition(windowPosition: Cartesian2): Cartesian3 | undefined;
     pickPositionSupported: boolean;
+    primitives: {
+      add(primitive: unknown): unknown;
+    };
     requestRender(): void;
     terrainProvider: unknown;
     verticalExaggeration: number;
@@ -60,11 +64,6 @@ type OLCesiumInstance = {
 const DEFAULT_CAMERA_TILT_DEGREES = 50;
 const DEFAULT_TERRAIN_EXAGGERATION = 1;
 
-interface CesiumIonAssetEndpoint {
-  url: string;
-  accessToken: string;
-}
-
 interface ReparentedControl {
   element: HTMLElement;
   parent: HTMLElement;
@@ -75,16 +74,20 @@ export class Cesium3DControl extends olControl {
   private readonly gifwMapInstance: GIFWMap;
   private readonly toggleButton: HTMLButtonElement;
   private readonly configureButton: HTMLButtonElement;
+  private readonly buildingsButton: HTMLButtonElement | undefined;
   private ol3d: OLCesiumInstance | undefined;
   private olControlsContainer: HTMLElement | null = null;
   private readonly reparentedControls: ReparentedControl[] = [];
   private readonly terrainClickListeners = new Set<(click: CesiumTerrainClick) => void>();
-  private cesiumClickHandler: import("cesium").ScreenSpaceEventHandler | undefined;
+  private cesiumClickHandler: ScreenSpaceEventHandler | undefined;
   private isInitializing = false;
   private hasCameraTilt = false;
   private lightingEnabled = true;
   private lightingDate = Cesium3DControl.createDefaultLightingDate();
   private terrainExaggeration = DEFAULT_TERRAIN_EXAGGERATION;
+  private buildingsEnabled = false;
+  private buildingsUnavailable = false;
+  private buildingsTileset: Promise<Cesium3DTileset> | undefined;
 
   constructor(gifwMapInstance: GIFWMap) {
     const element = document.createElement("div");
@@ -98,6 +101,16 @@ export class Cesium3DControl extends olControl {
     toggleButton.setAttribute("aria-pressed", "false");
     toggleButton.innerHTML = '<i class="bi bi-badge-3d-fill"></i>';
     element.appendChild(toggleButton);
+
+    let buildingsButton: HTMLButtonElement | undefined;
+    if (gifwMapInstance.config.enableBuildings) {
+      buildingsButton = document.createElement("button");
+      buildingsButton.type = "button";
+      buildingsButton.className = "gifw-3d-buildings-button";
+      buildingsButton.disabled = true;
+      buildingsButton.hidden = true;
+      element.appendChild(buildingsButton);
+    }
 
     const configureButton = document.createElement("button");
     configureButton.type = "button";
@@ -114,8 +127,13 @@ export class Cesium3DControl extends olControl {
     this.gifwMapInstance = gifwMapInstance;
     this.toggleButton = toggleButton;
     this.configureButton = configureButton;
+    this.buildingsButton = buildingsButton;
+    this.updateBuildingsButton();
     this.toggleButton.addEventListener("click", () => {
       void this.toggle3D();
+    });
+    this.buildingsButton?.addEventListener("click", () => {
+      void this.setBuildingsEnabled(!this.buildingsEnabled);
     });
     this.configureButton.addEventListener("click", () => {
       this.openConfigModal();
@@ -141,15 +159,54 @@ export class Cesium3DControl extends olControl {
     return this.toDegrees(this.ol3d!.getCamera().getTilt());
   }
 
+  public isBuildingsEnabled(): boolean {
+    return this.buildingsEnabled;
+  }
+
   public onTerrainClick(listener: (click: CesiumTerrainClick) => void): () => void {
     this.terrainClickListeners.add(listener);
     return () => this.terrainClickListeners.delete(listener);
   }
 
-  public async set3DEnabled(enabled: boolean, cameraTiltDegrees?: number): Promise<void> {
+  public async setBuildingsEnabled(enabled: boolean): Promise<void> {
+    if (!this.gifwMapInstance.config.enableBuildings || !this.buildingsButton || this.buildingsUnavailable) {
+      return;
+    }
+
+    this.buildingsEnabled = enabled;
+    this.updateBuildingsButton();
+    try {
+      await this.applyBuildings();
+    } catch (error) {
+      console.error("Could not load 3D buildings", error);
+      this.buildingsEnabled = false;
+      this.buildingsUnavailable = true;
+      this.buildingsTileset = undefined;
+      this.updateBuildingsButton();
+    }
+
+    if (this.is3DEnabled()) {
+      document.getElementById(this.gifwMapInstance.id)?.dispatchEvent(
+        new CustomEvent("gifw-update-permalink")
+      );
+    }
+  }
+
+  public async set3DEnabled(
+    enabled: boolean,
+    cameraTiltDegrees?: number,
+    buildingsEnabled?: boolean,
+  ): Promise<void> {
+    if (enabled && buildingsEnabled !== undefined) {
+      this.buildingsEnabled = buildingsEnabled && !!this.buildingsButton;
+    }
+
     if (enabled === this.is3DEnabled()) {
       if (enabled && cameraTiltDegrees !== undefined) {
         this.setCameraTiltDegrees(cameraTiltDegrees);
+      }
+      if (enabled && buildingsEnabled !== undefined) {
+        await this.setBuildingsEnabled(this.buildingsEnabled);
       }
       this.updateButton(enabled);
       return;
@@ -172,6 +229,9 @@ export class Cesium3DControl extends olControl {
       );
     }
     this.updateButton(enabled);
+    if (enabled) {
+      await this.setBuildingsEnabled(this.buildingsEnabled);
+    }
     document.getElementById(this.gifwMapInstance.id)?.dispatchEvent(
       new CustomEvent("gifw-3d-mode-changed", { detail: { enabled } })
     );
@@ -231,7 +291,7 @@ export class Cesium3DControl extends olControl {
       });
       this.cesiumClickHandler = new cesium.ScreenSpaceEventHandler(scene.canvas);
       this.cesiumClickHandler.setInputAction(
-        (event: { position: import("cesium").Cartesian2 }) => {
+        (event: { position: Cartesian2 }) => {
           if (!ol3d.getEnabled() || this.isControlPosition(scene.canvas, event.position)) {
             return;
           }
@@ -262,7 +322,7 @@ export class Cesium3DControl extends olControl {
 
   private async createTerrainProvider(
     cesium: typeof import("cesium")
-  ): Promise<import("cesium").TerrainProvider> {
+  ): Promise<TerrainProvider> {
     const customTerrainUrl = this.gifwMapInstance.config.customTerrainProviderTileJsonURL;
     if (customTerrainUrl) {
       return cesium.CesiumTerrainProvider.fromUrl(customTerrainUrl, {
@@ -270,30 +330,104 @@ export class Cesium3DControl extends olControl {
       });
     }
 
-    const ionEndpointProxyUrl = this.gifwMapInstance.config.cesiumIonAssetEndpointProxyURL;
-    if (!ionEndpointProxyUrl) {
+    const ionEndpointUrl = this.gifwMapInstance.config.cesiumIonTerrainEndpointURL;
+    if (!ionEndpointUrl) {
       throw new Error("No terrain provider has been configured.");
     }
 
-    const response = await fetch(ionEndpointProxyUrl);
-    if (!response.ok) {
-      throw new Error(`Could not resolve Cesium Ion terrain endpoint: ${response.status}`);
+    return cesium.CesiumTerrainProvider.fromUrl(
+      await this.createIonResource(cesium, ionEndpointUrl),
+      { requestVertexNormals: true },
+    );
+  }
+
+  private async createBuildingsTileset(
+    cesium: typeof import("cesium")
+  ): Promise<Cesium3DTileset> {
+    const customBuildingsUrl = this.gifwMapInstance.config.customBuildingProviderTileJsonURL;
+    if (customBuildingsUrl) {
+      return cesium.Cesium3DTileset.fromUrl(customBuildingsUrl);
     }
 
-    const endpoint = (await response.json()) as CesiumIonAssetEndpoint;
-    const resource = new cesium.Resource({
-      url: endpoint.url,
-      headers: { Authorization: `Bearer ${endpoint.accessToken}` },
-    });
-    return cesium.CesiumTerrainProvider.fromUrl(resource, {
-      requestVertexNormals: true,
-    });
+    const ionEndpointUrl = this.gifwMapInstance.config.cesiumIonBuildingsEndpointURL;
+    if (!ionEndpointUrl) {
+      throw new Error("No buildings provider has been configured.");
+    }
+
+    return cesium.Cesium3DTileset.fromUrl(
+      await this.createIonResource(cesium, ionEndpointUrl),
+    );
+  }
+
+  /**
+   * Creates a Cesium Ion resource from an endpoint resolved by our server, which keeps the Ion API key
+   * server side. The endpoint resource is re-requested by Cesium to refresh the access token when it expires.
+   */
+  private async createIonResource(
+    cesium: typeof import("cesium"),
+    endpointUrl: string,
+  ): Promise<IonResource> {
+    const endpointResource = new cesium.Resource({ url: endpointUrl });
+    const endpoint = await endpointResource.fetchJson();
+    if (!endpoint) {
+      throw new Error("Could not resolve Cesium Ion asset endpoint.");
+    }
+    return new cesium.IonResource(endpoint, endpointResource);
+  }
+
+  private async applyBuildings(): Promise<void> {
+    if (!this.ol3d || !this.buildingsButton) {
+      return;
+    }
+
+    if (!this.buildingsEnabled && !this.buildingsTileset) {
+      return;
+    }
+
+    const scene = this.ol3d.getCesiumScene();
+    if (!this.buildingsTileset) {
+      this.buildingsButton.disabled = true;
+      this.buildingsTileset = this.createBuildingsTileset(window.Cesium).then((tileset) => {
+        scene.primitives.add(tileset);
+        return tileset;
+      });
+    }
+
+    try {
+      const tileset = await this.buildingsTileset;
+      tileset.show = this.buildingsEnabled;
+      scene.requestRender();
+    } finally {
+      this.buildingsButton.disabled = this.buildingsUnavailable || !this.is3DEnabled();
+    }
+  }
+
+  private updateBuildingsButton(): void {
+    if (!this.buildingsButton) {
+      return;
+    }
+
+    this.buildingsButton.setAttribute("aria-pressed", this.buildingsEnabled.toString());
+    if (this.buildingsUnavailable) {
+      this.buildingsButton.disabled = true;
+      this.buildingsButton.title = "3D buildings are unavailable";
+    } else {
+      this.buildingsButton.title = this.buildingsEnabled ? "Hide 3D buildings" : "Show 3D buildings";
+    }
+    this.buildingsButton.setAttribute("aria-label", this.buildingsButton.title);
+    this.buildingsButton.innerHTML = this.buildingsEnabled
+      ? '<i class="bi bi-buildings-fill"></i>'
+      : '<i class="bi bi-buildings"></i>';
   }
 
   private updateButton(enabled: boolean): void {
-    this.element.classList.toggle("ol-control-active", enabled);
+    this.element?.classList.toggle("ol-control-active", enabled);
     this.configureButton.disabled = !enabled;
     this.configureButton.hidden = !enabled;
+    if (this.buildingsButton) {
+      this.buildingsButton.hidden = !enabled;
+      this.buildingsButton.disabled = this.buildingsUnavailable || !enabled;
+    }
     this.toggleButton.setAttribute("aria-pressed", enabled.toString());
     this.toggleButton.title = enabled ? "Switch to 2D map" : "Switch to 3D map";
     this.toggleButton.setAttribute("aria-label", this.toggleButton.title);
@@ -311,8 +445,8 @@ export class Cesium3DControl extends olControl {
 
   private getTerrainPosition(
     scene: OLCesiumInstance["getCesiumScene"] extends () => infer T ? T : never,
-    windowPosition: import("cesium").Cartesian2,
-  ): import("cesium").Cartesian3 | undefined {
+    windowPosition: Cartesian2,
+  ): Cartesian3 | undefined {
     if (scene.pickPositionSupported) {
       const depthPosition = scene.pickPosition(windowPosition);
       if (depthPosition) {
@@ -326,7 +460,7 @@ export class Cesium3DControl extends olControl {
 
   private isControlPosition(
     canvas: HTMLCanvasElement,
-    windowPosition: import("cesium").Cartesian2,
+    windowPosition: Cartesian2,
   ): boolean {
     const canvasRect = canvas.getBoundingClientRect();
     const element = document.elementFromPoint(
@@ -454,7 +588,7 @@ export class Cesium3DControl extends olControl {
       return;
     }
 
-    this.olControlsContainer ??= this.element.parentElement as HTMLElement;
+    this.olControlsContainer ??= this.element?.parentElement as HTMLElement;
     const cesiumContainer = this.ol3d.getCesiumScene().canvas.parentElement;
     if (!cesiumContainer) {
       return;

@@ -39,7 +39,7 @@ ConfigureKeyVault(builder);
 
 builder.Services.Configure<GIFrameworkMapsOptions>(builder.Configuration.GetSection(GIFrameworkMapsOptions.GIFrameworkMaps));
 builder.Services.Configure<ApiKeyOptions>(builder.Configuration.GetSection(ApiKeyOptions.ApiKeys));
-builder.Services.Configure<TerrainOptions>(builder.Configuration.GetSection(TerrainOptions.Terrain));
+builder.Services.Configure<ThreeDOptions>(builder.Configuration.GetSection(ThreeDOptions.ThreeD));
 
 var options = builder.Configuration.GetSection(GIFrameworkMapsOptions.GIFrameworkMaps).Get<GIFrameworkMapsOptions>();
 
