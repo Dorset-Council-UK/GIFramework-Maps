@@ -58,6 +58,7 @@ type OLCesiumInstance = {
     getTilt(): number;
     setTilt(tilt: number): void;
   };
+  getAutoRenderLoop(): { enable(): void; disable(): void };
   getEnabled(): boolean;
   setEnabled(enabled: boolean): void;
 };
@@ -278,11 +279,14 @@ export class Cesium3DControl extends olControl {
           new OverlaySynchronizer(map, scene),
         ] as ReturnType<NonNullable<OLCesiumOptions["createSynchronizers"]>>,
       });
+      ol3d.setRefresh2DAfterCameraMoveEndOnly(true);
       const scene = ol3d.getCesiumScene();
 
+      // Thin out distant terrain and its draped imagery without lowering foreground resolution.
       scene.fog.enabled = true;
-      scene.fog.density = 0.005;
-      scene.fog.screenSpaceErrorFactor = 4;
+      scene.fog.density = 0.006;
+      scene.fog.screenSpaceErrorFactor = 8;
+      scene.globe.preloadAncestors = false;
       scene.globe.depthTestAgainstTerrain = true;
       scene.globe.enableLighting = this.lightingEnabled;
       scene.terrainProvider = (await this.createTerrainProvider(cesium)) as typeof scene.terrainProvider;
@@ -321,6 +325,7 @@ export class Cesium3DControl extends olControl {
         cesium.ScreenSpaceEventType.LEFT_CLICK,
       );
 
+      ol3d.enableAutoRenderLoop();
       this.ol3d = ol3d;
     } finally {
       this.isInitializing = false;
@@ -353,18 +358,17 @@ export class Cesium3DControl extends olControl {
     cesium: typeof import("cesium")
   ): Promise<Cesium3DTileset> {
     const customBuildingsUrl = this.gifwMapInstance.config.customBuildingProviderTileJsonURL;
-    if (customBuildingsUrl) {
-      return cesium.Cesium3DTileset.fromUrl(customBuildingsUrl);
-    }
-
     const ionEndpointUrl = this.gifwMapInstance.config.cesiumIonBuildingsEndpointURL;
-    if (!ionEndpointUrl) {
+    if (!customBuildingsUrl && !ionEndpointUrl) {
       throw new Error("No buildings provider has been configured.");
     }
 
-    return cesium.Cesium3DTileset.fromUrl(
-      await this.createIonResource(cesium, ionEndpointUrl),
-    );
+    const resource = customBuildingsUrl || await this.createIonResource(cesium, ionEndpointUrl);
+    return cesium.Cesium3DTileset.fromUrl(resource, {
+      cacheBytes: 128 * 1024 * 1024,
+      maximumCacheOverflowBytes: 64 * 1024 * 1024,
+      dynamicScreenSpaceErrorDensity: 0.0004,
+    });
   }
 
   /**
@@ -480,9 +484,15 @@ export class Cesium3DControl extends olControl {
 
   public override setMap(map: import("ol/Map").default | null): void {
     if (!map) {
+      if (this.is3DEnabled()) {
+        void this.set3DEnabled(false);
+      }
+      this.ol3d?.getAutoRenderLoop().disable();
       this.terrainClickListeners.clear();
       this.cesiumClickHandler?.destroy();
       this.cesiumClickHandler = undefined;
+    } else {
+      this.ol3d?.getAutoRenderLoop().enable();
     }
     super.setMap(map);
   }

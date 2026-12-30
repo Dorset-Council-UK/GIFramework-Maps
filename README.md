@@ -53,6 +53,8 @@ For each new upstream connection, the proxy rejects the destination if any resol
 
 Cesium drapes raster basemaps and overlays over terrain. XYZ, TileWMS, and ImageWMS sources in registered projections such as British National Grid (EPSG:27700) are reprojected in the browser for 3D; requests still use the configured source projection. No change to the 2D map projection is needed.
 
+For both Cesium Ion and self-hosted terrain, the 3D view uses fog to reduce terrain and imagery detail towards the horizon. It skips preloading coarser parent tiles, so zooming out quickly may briefly show less detail. Cesium renders on demand and updates the hidden 2D view when camera movement ends. Optional buildings use a separate 128 MiB tile cache with up to 64 MiB of overflow; this is not a limit on total browser memory.
+
 ## Contributing
 
 Please see our guide on [contributing](CONTRIBUTING.md) if you're interested in getting involved.
