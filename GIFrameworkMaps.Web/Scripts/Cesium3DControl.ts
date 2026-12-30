@@ -3,6 +3,7 @@ import { Modal } from "bootstrap";
 import { GIFWMap } from "./Map";
 import { addFullScreenLoader, removeFullScreenLoader } from "./Util";
 import type { Cartesian2, Cartesian3, Cesium3DTileset, DynamicAtmosphereLightingType, IonResource, ScreenSpaceEventHandler, TerrainProvider, Ray } from "cesium";
+import type { OLCesiumOptions } from "olcs";
 
 export interface CesiumTerrainClick {
   longitude: number;
@@ -265,10 +266,17 @@ export class Cesium3DControl extends olControl {
     try {
       const cesium = await import("cesium");
       window.Cesium = cesium;
-      const { default: OLCesium } = await import("olcs");
+      const { default: OLCesium, VectorSynchronizer, OverlaySynchronizer } = await import("olcs");
+      const { default: CesiumRasterSynchronizer } = await import("./CesiumRasterSynchronizer");
       const ol3d = new OLCesium({
         map: this.gifwMapInstance.olMap,
         time: () => cesium.JulianDate.fromDate(this.lightingDate),
+        // OL-Cesium's own default list includes OverlaySynchronizer, but its callback type omits it.
+        createSynchronizers: (map, scene) => [
+          new CesiumRasterSynchronizer(map, scene),
+          new VectorSynchronizer(map, scene),
+          new OverlaySynchronizer(map, scene),
+        ] as ReturnType<NonNullable<OLCesiumOptions["createSynchronizers"]>>,
       });
       const scene = ol3d.getCesiumScene();
 

@@ -49,6 +49,10 @@ The `/proxy` endpoint accepts one absolute HTTPS destination URL on port 443 (im
 
 For each new upstream connection, the proxy rejects the destination if any resolved IPv4 or IPv6 address is internal or loopback, even if the hostname is allowlisted. This includes private, link-local, and shared carrier-grade NAT addresses. The check is not a substitute for network egress controls on deployment-specific internal ranges.
 
+### Raster layers in 3D
+
+Cesium drapes raster basemaps and overlays over terrain. XYZ, TileWMS, and ImageWMS sources in registered projections such as British National Grid (EPSG:27700) are reprojected in the browser for 3D; requests still use the configured source projection. No change to the 2D map projection is needed.
+
 ## Contributing
 
 Please see our guide on [contributing](CONTRIBUTING.md) if you're interested in getting involved.
